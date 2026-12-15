@@ -38,7 +38,11 @@ export function displayMappingsInner(panelConfig: PanelConfig, svgHolder: SvgHol
   // Get the set of svgIds that exist in the svg
   let unmappedSvgIds = new Set<string>();
   const innerMappedIdRegExp = new RegExp('.*' + panelConfig.cellIdExtender + '.*');
-  const elements = svgHolder.doc.querySelectorAll('*[id]:not([id=""])');
+  // querySelectorAll skips the root itself.
+  const elements = Array.from(svgHolder.root.querySelectorAll('*[id]:not([id=""])'));
+  if (svgHolder.root.id) {
+    elements.unshift(svgHolder.root);
+  }
   Array.prototype.forEach.call( elements, function( el, i ) {
     if (el.id.search(innerMappedIdRegExp) < 0) {
       unmappedSvgIds.add(el.id);

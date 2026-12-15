@@ -272,12 +272,14 @@ export function getClipper(config: PanelConfigCellFillLevel, cellIdMaker: CellId
   const widthMax = bounds.xMax - bounds.xMin;
   const heightMax = bounds.yMax - bounds.yMin;
   
-  let r = document.createElement('rect');
+  // An HTML clipPath does not clip in a mounted svg.
+  const svgNs = 'http://www.w3.org/2000/svg';
+  let r = document.createElementNS(svgNs, 'rect');
   r.setAttribute('x', bounds.xMin.toString());
   r.setAttribute('y', bounds.yMin.toString());
   r.setAttribute('width', widthMax.toString());
   r.setAttribute('height', heightMax.toString());
-  let clipPath = document.createElement('clipPath');
+  let clipPath = document.createElementNS(svgNs, 'clipPath') as unknown as HTMLElement;
   clipPath.setAttribute('id', cellIdMaker());
   clipPath.appendChild(r);
 

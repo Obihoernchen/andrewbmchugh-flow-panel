@@ -59,6 +59,8 @@ export type SvgAttribs = {
 
 export type SvgHolder = {
   doc: Document;
+  // Mounted once and updated in place.
+  root: HTMLElement;
   attribs: SvgAttribs;
 }
 
@@ -413,16 +415,23 @@ export function getFlowAnimationState(config: PanelConfigCellFlowAnimation, cell
   }
 }
 
+// Skip writes that change nothing.
+function setAttr(el: HTMLElement, name: string, value: string) {
+  if (el.getAttribute(name) !== value) {
+    el.setAttribute(name, value);
+  }
+}
+
 function setStrokeAttribute(el: HTMLElement, color: string | null | undefined, elAttribs: SvgElementAttribs | undefined) {
   // Drive color via the theme agnostic attribute
   if (color) {
     el.style.stroke = "";
-    el.setAttribute('stroke', color);
+    setAttr(el, 'stroke', color);
   }
   else {
     el.style.stroke = elAttribs?.styleStrokeColor || "";
     if (elAttribs?.strokeColor) {
-      el.setAttribute('stroke', elAttribs.strokeColor);
+      setAttr(el, 'stroke', elAttribs.strokeColor);
     }
     else {
       el.removeAttribute('stroke');
@@ -434,12 +443,12 @@ function setFillAttribute(el: HTMLElement, color: string | null | undefined, elA
   // Drive color via the theme agnostic attribute
   if (color) {
     el.style.fill = "";
-    el.setAttribute('fill', color);
+    setAttr(el, 'fill', color);
   }
   else {
     el.style.fill = elAttribs?.styleFillColor || "";
     if (elAttribs?.fillColor) {
-      el.setAttribute('fill', elAttribs.fillColor);
+      setAttr(el, 'fill', elAttribs.fillColor);
     }
     else {
       el.removeAttribute('fill');
@@ -448,8 +457,22 @@ function setFillAttribute(el: HTMLElement, color: string | null | undefined, elA
 }
 
 function setFlowAnimationAttributes(el: HTMLElement, state: FlowAnimationState) {
-  el.style.animationDuration = state.durationSecs.toString() + 's';
-  el.style.animationDirection = state.direction;
+  if (el.style.animationDirection !== state.direction) {
+    el.style.animationDirection = state.direction;
+  }
+  const duration = state.durationSecs.toString() + 's';
+  if (Math.abs(parseFloat(el.style.animationDuration) - state.durationSecs) < 1e-3) {
+    return;
+  }
+  // Keep the current phase, otherwise the animation jumps on a speed change.
+  const oldSecs = parseFloat(el.style.animationDuration);
+  const anim = oldSecs > 0 && state.durationSecs > 0 && el.isConnected ? el.getAnimations().find((a) => a instanceof CSSAnimation) : undefined;
+  const elapsed = anim ? Number(anim.currentTime) : NaN;
+  el.style.animationDuration = duration;
+  if (anim && Number.isFinite(elapsed)) {
+    const phase = ((elapsed / 1000) % oldSecs) / oldSecs;
+    anim.currentTime = phase * state.durationSecs * 1000;
+  }
 }
 
 type SvgDriveBase = {
@@ -556,7 +579,10 @@ export function svgUpdate(svgHolder: SvgHolder, tsData: TimeSeriesData, highligh
         el.style.color = cellLabelColor?.color || elementAttribs.get(el.id)?.styleColor || '';
       }
       if (cellLabelData) {
-        el.replaceChildren(cellData.text + (cellLabel || ''));
+        const text = cellData.text + (cellLabel || '');
+        if (el.childNodes.length !== 1 || el.textContent !== text) {
+          el.replaceChildren(text);
+        }
       }
     });
     if (cellData.cellProps.strokeColor || cellData.cellProps.strokeColorCompound) {

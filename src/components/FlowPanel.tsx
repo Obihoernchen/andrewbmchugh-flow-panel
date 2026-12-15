@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useRef } from 'react';
+import React, { useEffect, useLayoutEffect, useState, useRef } from 'react';
 import { css, cx } from '@emotion/css';
 import { Button, useStyles2, useTheme2 } from '@grafana/ui';
 import { getTemplateSrv, locationService } from '@grafana/runtime';
@@ -134,7 +134,9 @@ export const FlowPanel: React.FC<Props> = ({ options, data, width, height, timeZ
   const debuggingCtrRef = useRef<DebuggingCtrs>({...options.debuggingCtr});
   const svgHolderRef = useRef<SvgHolder>();
   const clickHandlerRef = useRef<any>(null);
-  const svgDocBlankRef = useRef<Document>(new DOMParser().parseFromString('<svg/>', "text/xml"));
+  const svgBlankRef = useRef<HTMLElement>(new DOMParser().parseFromString('<svg/>', "text/xml").documentElement as unknown as HTMLElement);
+  const svgContainerRef = useRef<HTMLDivElement>(null);
+  const initInputsRef = useRef<any[]>([]);
   const grafanaTheme = useRef<GrafanaTheme2>(useTheme2());
   const clickCellNameLast = useRef<string | undefined>();
 
@@ -183,13 +185,20 @@ export const FlowPanel: React.FC<Props> = ({ options, data, width, height, timeZ
   // Initialise DOM and config
 
   useEffect(() => {
+    // Skip the rerun when initialized turns true. Re-parsing would restart all animations.
+    const inputs = [svgStr, panelConfig, siteConfig, options.highlighterSelection];
+    if (svgHolderRef.current && inputs.every((v, i) => v === initInputsRef.current[i])) {
+      return;
+    }
     if (svgStr && panelConfig && siteConfig) {
+      initInputsRef.current = inputs;
       configInit(siteConfig, panelConfig, grafanaTheme.current.isDark);
 
       const svgDoc = new DOMParser().parseFromString(sanitizeSvgStr(svgStr), "text/xml");
       const svgAttribs = svgInit(svgDoc, grafanaTheme.current, panelConfig, siteConfig);
       svgHolderRef.current = {
         doc: svgDoc,
+        root: svgDoc.documentElement as unknown as HTMLElement,
         attribs: svgAttribs,
       };
       const driveHighlighter = (selection: string | undefined) => {
@@ -244,7 +253,15 @@ export const FlowPanel: React.FC<Props> = ({ options, data, width, height, timeZ
     // Update the svg with current time-series and variable settings
     instrument('svgUpdate', svgUpdate)(svgHolder, tsData, highlighterSelection, animationsEnabled);
   }
-  const svgElement = (svgHolder ? svgHolder.doc : svgDocBlankRef.current).childNodes[0] as HTMLElement;
+  const svgElement = svgHolder ? svgHolder.root : svgBlankRef.current;
+
+  // Mount the svg element so svgUpdate can change it without restarting animations.
+  useLayoutEffect(() => {
+    const container = svgContainerRef.current;
+    if (container && (container.childNodes.length !== 1 || container.firstChild !== svgElement)) {
+      container.replaceChildren(svgElement);
+    }
+  });
 
   //---------------------------------------------------------------------------
   // Debugging data exports
@@ -282,11 +299,11 @@ export const FlowPanel: React.FC<Props> = ({ options, data, width, height, timeZ
       if (options.debuggingCtr.displaySvgCtr) {
         if (options.debuggingCtr.displaySvgCtr !== debuggingCtrRef.current.displaySvgCtr) {
           debuggingCtrRef.current.displaySvgCtr = options.debuggingCtr.displaySvgCtr;
-          displaySvgInner(svgElement.outerHTML);
+          displaySvgInner(new XMLSerializer().serializeToString(svgElement));
         }
       }
     }
-  }, [options.debuggingCtr, data.series, tsData, svgElement.outerHTML, panelConfig]);
+  }, [options.debuggingCtr, data.series, tsData, svgElement, panelConfig]);
 
   //---------------------------------------------------------------------------
   // Controls
@@ -417,7 +434,7 @@ export const FlowPanel: React.FC<Props> = ({ options, data, width, height, timeZ
               // The externally received svg is sanitized when read in via sanitizeSvgStr which uses
               // dompurify. We don't re-sanitize it on each rendering as we are in control of the
               // modifications being made.
-              dangerouslySetInnerHTML={{__html: svgElement.outerHTML}}/>
+              ref={svgContainerRef}/>
           </div>
         </TransformComponent>
       </TransformWrapper>
